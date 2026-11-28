@@ -782,8 +782,8 @@ ui <- page_sidebar(
             "grupo, como los sueldos, se muestran con su nombre original."
           )),
           tags$li(paste0(
-            "IVA: no se considera gasto operativo. Ventas y compras se ",
-            "toman netas de IVA, que es un impuesto trasladado y no un ",
+            "IVA: no se considera gasto operativo (ventas y compras se ",
+            "toman netas de IVA), porque es un impuesto trasladado y no un ",
             "costo del comercio, por lo que se excluye de la planilla de ",
             "gastos para no restarlo dos veces."
           ))

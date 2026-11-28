@@ -100,7 +100,7 @@ shiny::runGitHub("trabajo-final-JPC666", "aid-austral-2026")
     agrupan en *Servicios* (EPE, telefonía, internet, alarmas, limpieza, Sinergia, refrigerios y varios), 
     *SUSS* (F931, AEC, FAECYS y Estrella) e *Impuestos* (DREI, IIBB, IIGG y autónomos). 
     Los conceptos que no pertenecen a ningún grupo se muestran con su nombre original.
-- **IVA:** no se considera gasto operativo. Ventas y compras se toman netas de IVA, es un impuesto trasladable
+- **IVA:** no se considera gasto operativo (ventas y compras se toman netas de IVA) porque es un impuesto trasladado 
     y no un costo del comercio, por lo que se excluye de la planilla de gastos para no restarlo dos veces.
 
 
