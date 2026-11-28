@@ -2,7 +2,7 @@
 # TRABAJO FINAL: ANÁLISIS INTELIGENTE DE DATOS (2026)
 # PRODUCTO: Aplicación Web Shiny Multi-Período para Rentabilidad Comercial
 # DATASET: IVA Compras, IVA Ventas y Gastos Operativos (.xlsx)
-# AUTOR: CALVINO JOAQUIN PABLO
+# AUTOR: CALVIÑO JOAQUIN PABLO
 # ==============================================================================
 
 # 1. CARGA DE PAQUETES Y CONFIGURACIÓN -----------------------------------------
@@ -28,7 +28,7 @@ colores_unidad <- c(
   "Otros"   = "#95a5a6"
 )
 
-# 2. ETAPA: SELECCIÓN Y LIMPIEZA (PROCESAMIENTO EN LOTE) ------------------------
+# 2. ETAPA: SELECCIÓN Y LIMPIEZA (PROCESAMIENTO EN LOTE) -----------------------
 
 # Función auxiliar segura para convertir fechas mixtas de Excel
 parsear_fecha_excel <- function(col_fecha) {
@@ -68,7 +68,8 @@ fmt_pesos <- function(x) {
   )
 }
 
-# Etiquetas de ejes en miles de pesos (por ejemplo, $12.500 equivale a $12.500.000)
+# Etiquetas de ejes en miles de pesos (por ejemplo, $12.500 equivale a
+# $12.500.000)
 etiqueta_miles <- label_number(
   scale = 1e-3, prefix = "$",
   accuracy = 1, big.mark = ".", decimal.mark = ","
@@ -119,12 +120,20 @@ filtrar <- function(df, per, unidad = NULL) {
 
 # Rubros de compras que se consideran costo de mercadería vendida (CMV).
 # En los libros de compras el rubro viene sin tilde ("Mercaderias").
-# El rubro "Varios" no se suma como gasto: ya está cubierto por la planilla de gastos.
+# El rubro "Varios" no se suma como gasto: ya está cubierto por la planilla
+# de gastos.
 rubros_mercaderia <- c("Mercaderias")
 
-# Tablas vacías con la estructura esperada. Se usan cuando no se detecta ningún
-# archivo válido, para que el resto del código no falle por columnas inexistentes
-# y la aplicación muestre el aviso de carga en lugar de cortarse.
+# Patrones para agrupar los conceptos de la planilla de gastos
+patron_servicios <- paste0(
+  "\\bEPE\\b|telef|internet|alarma|limpie|sinergia|refriger|\\bVARIOS\\b"
+)
+patron_suss <- "F\\.?\\s?931|\\bAEC\\b|FAECYS|ESTRELLA"
+patron_impuestos <- "\\bDREI\\b|\\bIIBB\\b|\\bIIGG\\b|aut[oó]nomo"
+
+# Tablas vacías con la estructura esperada. Se usan cuando no se detecta
+# ningún archivo válido, para que el resto del código no falle por columnas
+# inexistentes y la aplicación muestre el aviso de carga en lugar de cortarse.
 vacio_ventas <- tibble(
   archivo = character(), fecha = as.Date(character()), periodo = character(),
   tipo = character(), punto_venta = numeric(), comprobante = character(),
@@ -141,10 +150,20 @@ vacio_compras <- tibble(
   total = numeric()
 )
 
+# Lee una hoja de Excel como texto, saltando el encabezado institucional
+leer_libro_iva <- function(ruta_archivo) {
+  read_excel(
+    ruta_archivo,
+    skip = 3,
+    col_types = "text",
+    .name_repair = "unique_quiet"
+  )
+}
+
 # Función para Limpiar Ventas
 procesar_archivo_ventas <- function(ruta_archivo) {
   tryCatch({
-    read_excel(ruta_archivo, skip = 3, col_types = "text", .name_repair = "unique_quiet") %>%
+    leer_libro_iva(ruta_archivo) %>%
       filter(!is.na(Fecha), !is.na(Numero), Fecha != "Totales:") %>%
       transmute(
         archivo = basename(ruta_archivo),
@@ -172,7 +191,7 @@ procesar_archivo_ventas <- function(ruta_archivo) {
 # Función para Limpiar Compras
 procesar_archivo_compras <- function(ruta_archivo) {
   tryCatch({
-    df_raw <- read_excel(ruta_archivo, skip = 3, col_types = "text", .name_repair = "unique_quiet") %>%
+    df_raw <- leer_libro_iva(ruta_archivo) %>%
       filter(!is.na(Fecha), !is.na(Comprobante), Fecha != "Totales:")
     
     if (!"Perc. de IIBB" %in% names(df_raw)) df_raw$`Perc. de IIBB` <- "0"
@@ -196,7 +215,9 @@ procesar_archivo_compras <- function(ruta_archivo) {
       ) %>%
       filter(!is.na(fecha))
   }, error = function(e) {
-    message(paste("ERROR EN COMPRAS ->", ruta_archivo, ":", conditionMessage(e)))
+    message(paste(
+      "ERROR EN COMPRAS ->", ruta_archivo, ":", conditionMessage(e)
+    ))
     vacio_compras
   })
 }
@@ -204,11 +225,17 @@ procesar_archivo_compras <- function(ruta_archivo) {
 # --- Función para Limpiar Planilla de Gastos (.xls / .xlsx) ---
 procesar_archivo_gastos <- function(ruta_archivo) {
   tryCatch({
-    df_raw <- read_excel(ruta_archivo, col_names = FALSE, col_types = "text", .name_repair = "unique_quiet") %>%
+    df_raw <- read_excel(
+      ruta_archivo,
+      col_names = FALSE,
+      col_types = "text",
+      .name_repair = "unique_quiet"
+    ) %>%
       select(1:5) %>%
       set_names(c("col_periodo", "concepto", "3", "5", "8"))
     
-    # Detectar el período desde la celda 46023 o desde el nombre del archivo (_012026)
+    # Detectar el período desde la celda con la fecha o desde el nombre del
+    # archivo (por ejemplo, _012026)
     fechas_detectadas <- parsear_fecha_excel(df_raw$col_periodo)
     fecha_valida <- fechas_detectadas[!is.na(fechas_detectadas)]
     
@@ -223,7 +250,9 @@ procesar_archivo_gastos <- function(ruta_archivo) {
       mutate(periodo = periodo_archivo, archivo = basename(ruta_archivo)) %>%
       filter(
         !is.na(concepto),
-        !toupper(trimws(concepto)) %in% c("CONCEPTOS", "CONCEPTO", "TOTALES", "TOTAL", "IVA")
+        !toupper(trimws(concepto)) %in%
+          c("CONCEPTOS", "CONCEPTO", "TOTALES", "TOTAL", "IVA", 
+            "IMPUESTOVALORAGREGADO")
       ) %>%
       select(archivo, periodo, concepto, `3`, `5`, `8`) %>%
       pivot_longer(
@@ -250,17 +279,31 @@ procesar_archivo_gastos <- function(ruta_archivo) {
   })
 }
 
-# Ingesta desde carpetas relativas (importante: \\.xlsx?$ acepta .xls y .xlsx)
-archivos_ventas <- list.files(path = "datos/ventas", pattern = "^[^~].*\\.xlsx?$", full.names = TRUE, ignore.case = TRUE)
-archivos_compras <- list.files(path = "datos/compras", pattern = "^[^~].*\\.xlsx?$", full.names = TRUE, ignore.case = TRUE)
-archivos_gastos <- list.files(path = "datos/gastos", pattern = "^[^~].*\\.xlsx?$", full.names = TRUE, ignore.case = TRUE)
+# Ingesta desde carpetas relativas (importante: \\.xlsx?$ acepta .xls y
+# .xlsx; se ignoran los archivos temporales que empiezan con "~")
+listar_excel <- function(carpeta) {
+  list.files(
+    path = carpeta,
+    pattern = "^[^~].*\\.xlsx?$",
+    full.names = TRUE,
+    ignore.case = TRUE
+  )
+}
 
-# --- Control de archivos duplicados ----------------------------------------------
+archivos_ventas <- listar_excel("datos/ventas")
+archivos_compras <- listar_excel("datos/compras")
+archivos_gastos <- listar_excel("datos/gastos")
+
+# --- Control de archivos duplicados -------------------------------------------
 # Un archivo es duplicado si tiene exactamente el mismo contenido (misma huella
-# MD5) que otro de la misma carpeta. Se conserva el primero (orden alfabético) y
-# los demás se excluyen para no contar dos veces los mismos datos.
+# MD5) que otro de la misma carpeta. Se conserva el primero (orden alfabético)
+# y los demás se excluyen para no contar dos veces los mismos datos.
 separar_duplicados <- function(archivos, carpeta) {
-  vacio <- tibble(carpeta = character(), archivo = character(), igual_a = character())
+  vacio <- tibble(
+    carpeta = character(),
+    archivo = character(),
+    igual_a = character()
+  )
   if (length(archivos) == 0) return(list(unicos = archivos, excluidos = vacio))
   
   huella <- unname(tools::md5sum(archivos))
@@ -290,19 +333,33 @@ archivos_excluidos <- bind_rows(
 if (nrow(archivos_excluidos) > 0) {
   message(
     "ARCHIVOS DUPLICADOS EXCLUIDOS -> ",
-    paste0(archivos_excluidos$carpeta, "/", archivos_excluidos$archivo, collapse = ", ")
+    paste0(
+      archivos_excluidos$carpeta, "/", archivos_excluidos$archivo,
+      collapse = ", "
+    )
   )
 }
 
-ventas_todas <- bind_rows(vacio_ventas, map(archivos_ventas, procesar_archivo_ventas) %>% list_rbind())
-compras_todas <- bind_rows(vacio_compras, map(archivos_compras, procesar_archivo_compras) %>% list_rbind())
+ventas_todas <- bind_rows(
+  vacio_ventas,
+  map(archivos_ventas, procesar_archivo_ventas) %>% list_rbind()
+)
+compras_todas <- bind_rows(
+  vacio_compras,
+  map(archivos_compras, procesar_archivo_compras) %>% list_rbind()
+)
 gastos_todos <- map(archivos_gastos, procesar_archivo_gastos) %>% list_rbind()
 
-# Dos archivos con contenido distinto pueden corresponder al mismo mes (por ejemplo,
-# una versión corregida). No se excluyen, pero se avisa para que se revise.
-# Se toma el período con más registros de cada archivo como su período principal.
+# Dos archivos con contenido distinto pueden corresponder al mismo mes (por
+# ejemplo, una versión corregida). No se excluyen, pero se avisa para que se
+# revise. Se toma el período con más registros de cada archivo como su período
+# principal.
 periodos_repetidos <- function(df, carpeta) {
-  vacio <- tibble(carpeta = character(), periodo = character(), archivos = character())
+  vacio <- tibble(
+    carpeta = character(),
+    periodo = character(),
+    archivos = character()
+  )
   if (nrow(df) == 0 || !"archivo" %in% names(df)) return(vacio)
   
   df %>%
@@ -345,18 +402,26 @@ gastos_limpios <- solo_anio(gastos_todos, anio_actual)
 ventas_sin_nc <- excluir_nc_y_facturas(ventas_limpias, "cuit")
 compras_sin_nc <- excluir_nc_y_facturas(compras_limpias, "proveedor")
 
-# --- Comparación interanual ajustada por IPC -----------------------------------
+# --- Comparación interanual ajustada por IPC ----------------------------------
 # IPC nivel general nacional (INDEC, base dic-2016 = 100).
-# Archivo: datos/ipc/ipc_2016-2026.xlsx (hoja con las fechas en la fila 1, desde la
-# columna B, y la fila "Nivel general" con los índices). Se usa el primer .xlsx de datos/ipc.
+# Archivo: datos/ipc/ipc_2016-2026.xlsx (hoja con las fechas en la fila 1,
+# desde la columna B, y la fila "Nivel general" con los índices). Se usa el
+# primer .xlsx de datos/ipc.
 leer_ipc <- function(ruta) {
   tryCatch({
-    crudo <- read_excel(ruta, col_names = FALSE, col_types = "text", .name_repair = "unique_quiet")
+    crudo <- read_excel(
+      ruta,
+      col_names = FALSE,
+      col_types = "text",
+      .name_repair = "unique_quiet"
+    )
     fila_nivel <- which(str_to_lower(trimws(crudo[[1]])) == "nivel general")[1]
     
     tibble(
       fecha = parsear_fecha_excel(unlist(crudo[1, -1], use.names = FALSE)),
-      indice = suppressWarnings(as.numeric(unlist(crudo[fila_nivel, -1], use.names = FALSE)))
+      indice = suppressWarnings(
+        as.numeric(unlist(crudo[fila_nivel, -1], use.names = FALSE))
+      )
     ) %>%
       filter(!is.na(fecha), !is.na(indice)) %>%
       transmute(periodo = format(fecha, "%Y-%m"), indice) %>%
@@ -367,24 +432,33 @@ leer_ipc <- function(ruta) {
   })
 }
 
-archivo_ipc <- list.files(path = "datos/ipc", pattern = "^[^~].*\\.xlsx?$", full.names = TRUE, ignore.case = TRUE)[1]
+archivo_ipc <- listar_excel("datos/ipc")[1]
 ipc_tabla <- if (is.na(archivo_ipc)) {
   tibble(periodo = character(), indice = numeric())
 } else {
   leer_ipc(archivo_ipc)
 }
 
-# Coeficiente por mes = IPC del mes en el año actual / IPC del mismo mes en el año base
+# Coeficiente por mes = IPC del mes en el año actual / IPC del mismo mes en el
+# año base
 coef_ipc <- tibble(mes = sprintf("%02d", 1:12)) %>%
   mutate(
-    indice_base = ipc_tabla$indice[match(paste0(anio_base, "-", mes), ipc_tabla$periodo)],
-    indice_actual = ipc_tabla$indice[match(paste0(anio_actual, "-", mes), ipc_tabla$periodo)],
+    indice_base = ipc_tabla$indice[
+      match(paste0(anio_base, "-", mes), ipc_tabla$periodo)
+    ],
+    indice_actual = ipc_tabla$indice[
+      match(paste0(anio_actual, "-", mes), ipc_tabla$periodo)
+    ],
     coef = indice_actual / indice_base
   )
 
 sumar_mensual <- function(df, columna, por_unidad = TRUE) {
   if (nrow(df) == 0) {
-    return(tibble(periodo = character(), unidad_negocio = character(), monto = numeric()))
+    return(tibble(
+      periodo = character(),
+      unidad_negocio = character(),
+      monto = numeric()
+    ))
   }
   if (por_unidad) {
     df %>%
@@ -394,21 +468,27 @@ sumar_mensual <- function(df, columna, por_unidad = TRUE) {
     # Las compras no se registran por unidad de negocio
     df %>%
       group_by(periodo) %>%
-      summarise(monto = sum(.data[[columna]], na.rm = TRUE), .groups = "drop") %>%
+      summarise(
+        monto = sum(.data[[columna]], na.rm = TRUE),
+        .groups = "drop"
+      ) %>%
       mutate(unidad_negocio = NA_character_)
   }
 }
 
-# Compras de mercadería por unidad: el libro de IVA Compras no trae la unidad de negocio,
-# así que cada mes se reparte según la participación de cada unidad en las ventas de ese
-# mes. Es una estimación. Este es el único criterio de reparto de la aplicación: lo usan
-# la rentabilidad, la comparación interanual y el CMV del Punto de Equilibrio. 
+# Compras de mercadería por unidad: el libro de IVA Compras no trae la unidad
+# de negocio, así que cada mes se reparte según la participación de cada
+# unidad en las ventas de ese mes. Es una estimación. Este es el único
+# criterio de reparto de la aplicación: lo usan la rentabilidad, la
+# comparación interanual y el CMV del Punto de Equilibrio.
 # Solo se consideran las compras del rubro mercadería (rubros_mercaderia).
 
 # Participación de cada unidad en las ventas de cada mes (criterio de reparto)
 participacion_mensual <- sumar_mensual(ventas_todas, "neto_gravado") %>%
   group_by(periodo) %>%
-  mutate(participacion = if (sum(monto) > 0) monto / sum(monto) else NA_real_) %>%
+  mutate(
+    participacion = if (sum(monto) > 0) monto / sum(monto) else NA_real_
+  ) %>%
   ungroup() %>%
   select(periodo, unidad_negocio, participacion)
 
@@ -424,7 +504,8 @@ compras_por_unidad <- inner_join(
 ) %>%
   transmute(periodo, unidad_negocio, monto = monto_compras * participacion)
 
-# Totales mensuales de todos los años cargados (mismos criterios que los KPI de la Rentabilidad)
+# Totales mensuales de todos los años cargados (mismos criterios que los KPI
+# de la Rentabilidad)
 resumen_mensual <- bind_rows(
   sumar_mensual(ventas_todas, "neto_gravado") %>% mutate(concepto = "Ventas"),
   compras_por_unidad %>% mutate(concepto = "Compras"),
@@ -434,7 +515,10 @@ resumen_mensual <- bind_rows(
 
 etiqueta_base <- paste0(anio_base, " (ajustado por IPC)")
 etiqueta_actual <- paste0(anio_actual, " (histórico)")
-meses_es <- c("Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic")
+meses_es <- c(
+  "Ene", "Feb", "Mar", "Abr", "May", "Jun",
+  "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"
+)
 
 # Solo se comparan meses que tienen datos en ambos años
 armar_comparacion <- function(resumen) {
@@ -443,14 +527,22 @@ armar_comparacion <- function(resumen) {
     summarise(monto = sum(monto, na.rm = TRUE), .groups = "drop")
   
   inner_join(
-    resumen %>% filter(anio == as.character(anio_base)) %>% select(mes, concepto, monto_base = monto),
-    resumen %>% filter(anio == as.character(anio_actual)) %>% select(mes, concepto, monto_actual = monto),
+    resumen %>%
+      filter(anio == as.character(anio_base)) %>%
+      select(mes, concepto, monto_base = monto),
+    resumen %>%
+      filter(anio == as.character(anio_actual)) %>%
+      select(mes, concepto, monto_actual = monto),
     by = c("mes", "concepto")
   ) %>%
     left_join(coef_ipc %>% select(mes, coef), by = "mes") %>%
     mutate(
       monto_base_aj = monto_base * coef,
-      var_real = if_else(monto_base_aj > 0, monto_actual / monto_base_aj - 1, NA_real_),
+      var_real = if_else(
+        monto_base_aj > 0,
+        monto_actual / monto_base_aj - 1,
+        NA_real_
+      ),
       concepto = factor(concepto, levels = c("Ventas", "Compras", "Gastos"))
     )
 }
@@ -466,17 +558,25 @@ ui <- page_sidebar(
     title = "Filtros de Exploración",
     selectInput(
       "filtro_periodo", "Seleccionar Período Mensual:",
-      choices = c("Todos los Meses", sort(unique(ventas_limpias$periodo), decreasing = TRUE))
+      choices = c(
+        "Todos los Meses",
+        sort(unique(ventas_limpias$periodo), decreasing = TRUE)
+      )
     ),
     selectInput(
       "filtro_unidad", "Filtrar por Unidad de Negocio:",
-      choices = c("Todas las Unidades", sort(unique(ventas_limpias$unidad_negocio)))
+      choices = c(
+        "Todas las Unidades",
+        sort(unique(ventas_limpias$unidad_negocio))
+      )
     )
   ),
   
   # Sin barras de scroll dentro de los recuadros de Ventas, Compras y Gastos
   tags$head(tags$style(HTML("
-    .bslib-value-box, .bslib-value-box .card-body { overflow: hidden !important; }
+    .bslib-value-box, .bslib-value-box .card-body {
+      overflow: hidden !important;
+    }
     .bslib-value-box { min-height: 0 !important; }
     .bslib-value-box .value-box-area { padding: 0; }
     .bslib-value-box .value-box-title { font-size: 0.85rem; margin: 0; }
@@ -508,7 +608,10 @@ ui <- page_sidebar(
         )
       ),
       card(
-        card_header("Evolución Mensual de Rentabilidad por Unidad de Negocio (Ventas (−) Compras (−) Gastos)"),
+        card_header(paste0(
+          "Evolución Mensual de Rentabilidad por Unidad de Negocio ",
+          "(Ventas − Compras − Gastos)"
+        )),
         plotOutput("grafico_rentabilidad", height = "300px")
       ),
       layout_columns(
@@ -538,7 +641,10 @@ ui <- page_sidebar(
       uiOutput("alerta_comparacion"),
       card(
         min_height = 480,
-        card_header(paste0("Ventas, compras y gastos: ", anio_base, " (ajustado por IPC) vs. ", anio_actual, " (histórico)")),
+        card_header(paste0(
+          "Ventas, compras y gastos: ", anio_base,
+          " (ajustado por IPC) vs. ", anio_actual, " (histórico)"
+        )),
         plotOutput("grafico_comparacion", height = "400px")
       ),
       card(
@@ -548,10 +654,13 @@ ui <- page_sidebar(
         p(
           class = "text-muted",
           paste0(
-            "Coeficiente = IPC del mes en ", anio_actual, " / IPC del mismo mes en ", anio_base,
+            "Coeficiente = IPC del mes en ", anio_actual,
+            " / IPC del mismo mes en ", anio_base,
             ". Variación real = ", anio_actual, " (histórico) / ", anio_base,
-            " (ajustado) - 1. Responde a los filtros del panel lateral (el período elige el mismo mes en ambos años). 
-            Las compras por unidad son una estimación: cada mes se reparte según la participación de la unidad en las ventas."
+            " (ajustado) - 1. Responde a los filtros del panel lateral ",
+            "(el período elige el mismo mes en ambos años). ",
+            "Las compras por unidad son una estimación: cada mes se reparte ",
+            "según la participación de la unidad en las ventas."
           )
         )
       )
@@ -568,8 +677,12 @@ ui <- page_sidebar(
           tableOutput("tabla_desc_compras"),
           p(
             class = "text-muted",
-            "Con una unidad seleccionada, los importes se asignan según la participación de la unidad en las ventas de cada mes (estimación). 
-            La cantidad de operaciones corresponde al total de compras del período."
+            paste0(
+              "Con una unidad seleccionada, los importes se asignan según la ",
+              "participación de la unidad en las ventas de cada mes ",
+              "(estimación). La cantidad de operaciones corresponde al total ",
+              "de compras del período."
+            )
           )
         ),
         card(
@@ -582,28 +695,98 @@ ui <- page_sidebar(
       title = "Metodología (Selección y Limpieza)",
       card(
         card_header("a. Selección de Datos y Problema en Estudio"),
-        p("El objetivo de esta aplicación es evaluar la rentabilidad comercial, la estructura de costos y el punto de equilibrio multi-período por unidad de negocio."),
-        p("Fuentes de datos: Libros contables mensuales de IVA Ventas e IVA Compras (AFIP) y planillas mensuales de gastos operativos directos asignados por unidad de negocio (datos/ventas, datos/compras y datos/gastos)."),
-        p("Para la comparación interanual se usa además el índice de precios al consumidor (IPC), nivel general nacional, publicado por el INDEC (datos/ipc). Se cargan los períodos de 2025 y 2026: los de 2026 alimentan la rentabilidad, el punto de equilibrio y las estadísticas descriptivas, y los de 2025 se usan solo en la comparación interanual.")
+        p(paste0(
+          "El objetivo de esta aplicación es evaluar la rentabilidad ",
+          "comercial, la estructura de costos y el punto de equilibrio ",
+          "multi-período por unidad de negocio."
+        )),
+        p(paste0(
+          "Fuentes de datos: Libros contables mensuales de IVA Ventas e IVA ",
+          "Compras (AFIP) y planillas mensuales de gastos operativos directos ",
+          "asignados por unidad de negocio (datos/ventas, datos/compras y ",
+          "datos/gastos)."
+        )),
+        p(paste0(
+          "Para la comparación interanual se usa además el índice de precios ",
+          "al consumidor (IPC), nivel general nacional, publicado por el ",
+          "INDEC (datos/ipc). Se cargan los períodos de 2025 y 2026: los de ",
+          "2026 alimentan la rentabilidad, el punto de equilibrio y las ",
+          "estadísticas descriptivas, y los de 2025 se usan solo en la ",
+          "comparación interanual."
+        ))
       ),
       card(
         card_header("b. Limpieza y Transformación de Datos"),
         tags$ul(
-          tags$li("Ingesta automatizada en lote desde rutas relativas (datos/ventas, datos/compras y datos/gastos), ignorando archivos temporales."),
-          tags$li("Control de archivos duplicados: dentro de cada carpeta se comparan los archivos por su contenido (huella MD5) y se excluyen los idénticos, conservando el primero. 
-                  Si dos archivos distintos corresponden al mismo mes, la aplicación muestra un aviso para su revisión."),
-          tags$li("Omisión de encabezados institucionales superiores y filtrado de filas de totales y conceptos impositivos duplicados (IVA)."),
-          tags$li("Normalización de fechas seriales de Excel y formatos mixtos hacia estándar ISO (AAAA-MM-DD) para extracción de períodos mensuales."),
-          tags$li("Agrupación de puntos de venta: Emisores 3 y 6 como Rosario, Emisores 5 y 7 como Funes, y Emisor 8 como Roldán."),
-          tags$li("Cálculo del Punto de Equilibrio: los gastos operativos de cada unidad (planilla de gastos) divididos por el margen de contribución global, es decir, (ventas − CMV) / ventas del período. 
-                  Se usa un margen único porque las compras de mercadería no se registran por unidad. 
-                  El CMV que se muestra por unidad es una estimación, repartida mes a mes según la participación de la unidad en las ventas."),
-          tags$li("En las estadísticas descriptivas se excluyen las notas de crédito y las facturas asociadas, emparejadas por cliente/proveedor e importe, para que no distorsionen los valores mínimo y máximo."),
-          tags$li("Los archivos de 2025 se cargan junto con los de 2026 pero se usan solo en la comparación interanual: cada mes de 2025 se ajusta por el coeficiente IPC (nivel general nacional, INDEC) del mismo mes de 2026 y se compara contra el valor histórico de 2026."),
-          tags$li("La rentabilidad mensual por unidad se calcula como ventas netas gravadas menos compras netas gravadas (rubro Mercaderias) menos gastos operativos. 
-                  Las compras se asignan a cada unidad según su participación en las ventas del mes (estimación); el rubro Varios no se incluye porque ya está cubierto por la planilla de gastos."),
-          tags$li("En las estadísticas descriptivas, los conceptos de la planilla de gastos se agrupan en tres rubros: Servicios (EPE, telefonía, internet, alarmas, limpieza, Sinergia, refrigerios y varios), SUSS (F931, AEC, FAECYS y Estrella) e 
-                  Impuestos (DREI, IIBB, Impuesto al Valor Agregado, IIGG y autónomos). Los conceptos que no pertenecen a ningún grupo, como los sueldos, se muestran con su nombre original.")
+          tags$li(paste0(
+            "Ingesta automatizada en lote desde rutas relativas ",
+            "(datos/ventas, datos/compras y datos/gastos), ignorando ",
+            "archivos temporales."
+          )),
+          tags$li(paste0(
+            "Control de archivos duplicados: dentro de cada carpeta se ",
+            "comparan los archivos por su contenido (huella MD5) y se ",
+            "excluyen los idénticos, conservando el primero. Si dos archivos ",
+            "distintos corresponden al mismo mes, la aplicación muestra un ",
+            "aviso para su revisión."
+          )),
+          tags$li(paste0(
+            "Omisión de encabezados institucionales superiores y filtrado de ",
+            "filas de totales y conceptos impositivos duplicados (IVA)."
+          )),
+          tags$li(paste0(
+            "Normalización de fechas seriales de Excel y formatos mixtos ",
+            "hacia estándar ISO (AAAA-MM-DD) para extracción de períodos ",
+            "mensuales."
+          )),
+          tags$li(paste0(
+            "Agrupación de puntos de venta: Emisores 3 y 6 como Rosario, ",
+            "Emisores 5 y 7 como Funes, y Emisor 8 como Roldán."
+          )),
+          tags$li(paste0(
+            "Cálculo del Punto de Equilibrio: los gastos operativos de cada ",
+            "unidad (planilla de gastos) divididos por el margen de ",
+            "contribución global, es decir, (ventas − CMV) / ventas del ",
+            "período. Se usa un margen único porque las compras de mercadería ",
+            "no se registran por unidad. El CMV que se muestra por unidad es ",
+            "una estimación, repartida mes a mes según la participación de la ",
+            "unidad en las ventas."
+          )),
+          tags$li(paste0(
+            "En las estadísticas descriptivas se excluyen las notas de ",
+            "crédito y las facturas asociadas, emparejadas por ",
+            "cliente/proveedor e importe, para que no distorsionen los ",
+            "valores mínimo y máximo."
+          )),
+          tags$li(paste0(
+            "Los archivos de 2025 se cargan junto con los de 2026 pero se ",
+            "usan solo en la comparación interanual: cada mes de 2025 se ",
+            "ajusta por el coeficiente IPC (nivel general nacional, INDEC) ",
+            "del mismo mes de 2026 y se compara contra el valor histórico de ",
+            "2026."
+          )),
+          tags$li(paste0(
+            "La rentabilidad mensual por unidad se calcula como ventas netas ",
+            "gravadas menos compras netas gravadas (rubro Mercaderias) menos ",
+            "gastos operativos. Las compras se asignan a cada unidad según ",
+            "su participación en las ventas del mes (estimación); el rubro ",
+            "Varios no se incluye porque ya está cubierto por la planilla de ",
+            "gastos."
+          )),
+          tags$li(paste0(
+            "En las estadísticas descriptivas, los conceptos de la planilla ",
+            "de gastos se agrupan en tres rubros: Servicios (EPE, telefonía, ",
+            "internet, alarmas, limpieza, Sinergia, refrigerios y varios), ",
+            "SUSS (F931, AEC, FAECYS y Estrella) e Impuestos (DREI, IIBB, ",
+            "IIGG y autónomos). Los conceptos que no pertenecen a ningún ",
+            "grupo, como los sueldos, se muestran con su nombre original."
+          )),
+          tags$li(paste0(
+            "IVA: no se considera gasto operativo. Ventas y compras se ",
+            "toman netas de IVA, que es un impuesto trasladado y no un ",
+            "costo del comercio, por lo que se excluye de la planilla de ",
+            "gastos para no restarlo dos veces."
+          ))
         )
       )
     )
@@ -618,14 +801,18 @@ server <- function(input, output, session) {
     if (nrow(ventas_limpias) == 0 || nrow(compras_limpias) == 0) {
       div(
         class = "alert alert-warning",
-        "⚠️ No se detectaron archivos válidos o las carpetas de datos están vacías."
+        paste0(
+          "⚠️ No se detectaron archivos válidos o las carpetas de datos ",
+          "están vacías."
+        )
       )
     } else {
       NULL
     }
   })
   
-  # Avisos del control de duplicados (se calculan una sola vez al cargar los datos)
+  # Avisos del control de duplicados (se calculan una sola vez al cargar los
+  # datos)
   output$alerta_duplicados <- renderUI({
     avisos <- list()
     
@@ -647,10 +834,14 @@ server <- function(input, output, session) {
       avisos <- c(avisos, list(div(
         class = "alert alert-warning",
         tags$strong("Revisar: "),
-        "hay archivos distintos que corresponden al mismo mes, por lo que los datos de ese mes podrían estar duplicados.",
+        paste0(
+          "hay archivos distintos que corresponden al mismo mes, por lo que ",
+          "los datos de ese mes podrían estar duplicados."
+        ),
         tags$ul(lapply(seq_len(nrow(periodos_duplicados)), function(i) {
           tags$li(paste0(
-            periodos_duplicados$carpeta[i], " (", periodos_duplicados$periodo[i], "): ",
+            periodos_duplicados$carpeta[i], " (",
+            periodos_duplicados$periodo[i], "): ",
             periodos_duplicados$archivos[i]
           ))
         }))
@@ -661,20 +852,32 @@ server <- function(input, output, session) {
   })
   
   # Datos filtrados por período (y unidad de negocio, cuando la tabla la tiene)
-  ventas_filtradas  <- reactive(filtrar(ventas_limpias, input$filtro_periodo, input$filtro_unidad))
-  compras_filtradas <- reactive(filtrar(compras_limpias, input$filtro_periodo))
-  gastos_filtrados  <- reactive(filtrar(gastos_limpios, input$filtro_periodo, input$filtro_unidad))
+  ventas_filtradas <- reactive(
+    filtrar(ventas_limpias, input$filtro_periodo, input$filtro_unidad)
+  )
+  compras_filtradas <- reactive(
+    filtrar(compras_limpias, input$filtro_periodo)
+  )
+  gastos_filtrados <- reactive(
+    filtrar(gastos_limpios, input$filtro_periodo, input$filtro_unidad)
+  )
   
-  # Ventas y compras sin NC ni facturas asociadas (para estadísticas descriptivas)
-  ventas_desc  <- reactive(filtrar(ventas_sin_nc, input$filtro_periodo, input$filtro_unidad))
-  compras_desc <- reactive(filtrar(compras_sin_nc, input$filtro_periodo))
+  # Ventas y compras sin NC ni facturas asociadas (para estadísticas
+  # descriptivas)
+  ventas_desc <- reactive(
+    filtrar(ventas_sin_nc, input$filtro_periodo, input$filtro_unidad)
+  )
+  compras_desc <- reactive(
+    filtrar(compras_sin_nc, input$filtro_periodo)
+  )
   
   output$txt_ventas <- renderText({
     fmt_pesos(sum(ventas_filtradas()$neto_gravado, na.rm = TRUE))
   })
   
-  # Compras de mercadería. Con una unidad seleccionada se usa la estimación por
-  # participación en las ventas del mes (las compras no traen unidad de negocio).
+  # Compras de mercadería. Con una unidad seleccionada se usa la estimación
+  # por participación en las ventas del mes (las compras no traen unidad de
+  # negocio).
   output$txt_compras_netas <- renderText({
     total <- if (input$filtro_unidad == "Todas las Unidades") {
       compras_filtradas() %>%
@@ -696,8 +899,8 @@ server <- function(input, output, session) {
     fmt_pesos(sum(gastos_filtrados()$monto, na.rm = TRUE))
   })
   
-  # Evolución mensual de rentabilidad = ventas - compras de mercadería (estimadas
-  # por unidad) - gastos operativos
+  # Evolución mensual de rentabilidad = ventas - compras de mercadería
+  # (estimadas por unidad) - gastos operativos
   output$grafico_rentabilidad <- renderPlot({
     datos <- resumen_mensual %>%
       filter(anio == as.character(anio_actual), !is.na(unidad_negocio)) %>%
@@ -731,7 +934,8 @@ server <- function(input, output, session) {
       theme_minimal() +
       theme(
         panel.grid.major.x = element_blank(),
-        axis.title.y = element_text(size = 10)) +
+        axis.title.y = element_text(size = 10)
+      ) +
       labs(x = NULL, y = "Rentabilidad\n(miles $)", fill = "Unidad de Negocio")
   })
   
@@ -739,8 +943,15 @@ server <- function(input, output, session) {
     req(nrow(ventas_filtradas()) > 0)
     ventas_filtradas() %>%
       group_by(unidad_negocio) %>%
-      summarise(total_neto = sum(neto_gravado, na.rm = TRUE), .groups = "drop") %>%
-      ggplot(aes(x = reorder(unidad_negocio, total_neto), y = total_neto, fill = unidad_negocio)) +
+      summarise(
+        total_neto = sum(neto_gravado, na.rm = TRUE),
+        .groups = "drop"
+      ) %>%
+      ggplot(aes(
+        x = reorder(unidad_negocio, total_neto),
+        y = total_neto,
+        fill = unidad_negocio
+      )) +
       geom_col(show.legend = FALSE) +
       coord_flip() +
       scale_fill_manual(values = colores_unidad) +
@@ -784,7 +995,11 @@ server <- function(input, output, session) {
       sum(na.rm = TRUE)
     
     # Margen de contribución global (% sobre ventas)
-    mc_pct <- if (ventas_tot > 0) (ventas_tot - cmv_tot) / ventas_tot else NA_real_
+    mc_pct <- if (ventas_tot > 0) {
+      (ventas_tot - cmv_tot) / ventas_tot
+    } else {
+      NA_real_
+    }
     
     gf_directos <- if (nrow(g_periodo) > 0) {
       g_periodo %>%
@@ -794,7 +1009,8 @@ server <- function(input, output, session) {
       tibble(unidad_negocio = character(), gastos_directos = numeric())
     }
     
-    # CMV por unidad: mismo reparto mes a mes que usan en la rentabiliad y la comparación interanual
+    # CMV por unidad: mismo reparto mes a mes que se usa en la rentabilidad y
+    # en la comparación interanual
     cmv_unidad <- compras_por_unidad %>%
       filter(substr(periodo, 1, 4) == as.character(anio_actual)) %>%
       filtrar(input$filtro_periodo) %>%
@@ -803,7 +1019,10 @@ server <- function(input, output, session) {
     
     res <- v_periodo %>%
       group_by(unidad_negocio) %>%
-      summarise(ventas_reales = sum(neto_gravado, na.rm = TRUE), .groups = "drop") %>%
+      summarise(
+        ventas_reales = sum(neto_gravado, na.rm = TRUE),
+        .groups = "drop"
+      ) %>%
       left_join(gf_directos, by = "unidad_negocio") %>%
       left_join(cmv_unidad, by = "unidad_negocio") %>%
       mutate(
@@ -874,7 +1093,10 @@ server <- function(input, output, session) {
       ) %>%
       mutate(
         Operaciones = format(Operaciones, big.mark = ".", decimal.mark = ","),
-        across(c(Media, Mediana, `Desvío estándar`, Mínimo, Máximo), fmt_pesos)
+        across(
+          c(Media, Mediana, `Desvío estándar`, Mínimo, Máximo),
+          fmt_pesos
+        )
       ) %>%
       rename(`Unidad de Negocio` = unidad_negocio)
   })
@@ -883,8 +1105,9 @@ server <- function(input, output, session) {
     datos <- compras_desc() %>% filter(rubro %in% rubros_mercaderia)
     req(nrow(datos) > 0)
     
-    # Con una unidad seleccionada, cada compra se asigna según la participación
-    # de esa unidad en las ventas del mes de la compra (estimación)
+    # Con una unidad seleccionada, cada compra se asigna según la
+    # participación de esa unidad en las ventas del mes de la compra
+    # (estimación)
     if (input$filtro_unidad != "Todas las Unidades") {
       datos <- datos %>%
         left_join(
@@ -914,8 +1137,9 @@ server <- function(input, output, session) {
   })
   
   # Resumen de gastos agrupado en SERVICIOS, SUSS e IMPUESTOS.
-  # Los conceptos que no entran en ningún grupo (por ejemplo SUELDOS) conservan su nombre.
-  # Responde a los filtros de período y unidad de negocio.
+  # Los conceptos que no entran en ningún grupo (por ejemplo SUELDOS)
+  # conservan su nombre. Responde a los filtros de período y unidad de
+  # negocio.
   output$tabla_desc_gastos <- renderTable({
     req(nrow(gastos_filtrados()) > 0)
     
@@ -923,16 +1147,13 @@ server <- function(input, output, session) {
       mutate(
         rubro_gasto = case_when(
           str_detect(
-            concepto,
-            regex("\\bEPE\\b|telef|internet|alarma|limpie|sinergia|refriger|\\bVARIOS\\b", ignore_case = TRUE)
+            concepto, regex(patron_servicios, ignore_case = TRUE)
           ) ~ "SERVICIOS",
           str_detect(
-            concepto,
-            regex("F\\.?\\s?931|\\bAEC\\b|FAECYS|ESTRELLA", ignore_case = TRUE)
+            concepto, regex(patron_suss, ignore_case = TRUE)
           ) ~ "SUSS",
           str_detect(
-            concepto,
-            regex("\\bDREI\\b|\\bIIBB\\b|impuesto\\s*valor\\s*agregado|\\bIVA\\b|\\bIIGG\\b|aut[oó]nomo", ignore_case = TRUE)
+            concepto, regex(patron_impuestos, ignore_case = TRUE)
           ) ~ "IMPUESTOS",
           TRUE ~ concepto
         )
@@ -941,7 +1162,10 @@ server <- function(input, output, session) {
       summarise(Total = sum(monto, na.rm = TRUE), .groups = "drop") %>%
       arrange(desc(Total)) %>%
       mutate(
-        `% del total` = percent(Total / sum(Total), accuracy = 0.1, decimal.mark = ",", big.mark = "."),
+        `% del total` = percent(
+          Total / sum(Total),
+          accuracy = 0.1, decimal.mark = ",", big.mark = "."
+        ),
         Total = fmt_pesos(Total)
       ) %>%
       rename(Rubro = rubro_gasto)
@@ -950,11 +1174,22 @@ server <- function(input, output, session) {
   output$grafico_equilibrio <- renderPlot({
     req(nrow(datos_equilibrio()) > 0)
     datos_equilibrio() %>%
-      select(unidad_negocio, "Ventas" = ventas_reales, "Punto de Equilibrio" = punto_equilibrio) %>%
-      pivot_longer(-unidad_negocio, names_to = "concepto", values_to = "monto") %>%
+      select(
+        unidad_negocio,
+        "Ventas" = ventas_reales,
+        "Punto de Equilibrio" = punto_equilibrio
+      ) %>%
+      pivot_longer(
+        -unidad_negocio,
+        names_to = "concepto",
+        values_to = "monto"
+      ) %>%
       ggplot(aes(x = unidad_negocio, y = monto, fill = concepto)) +
-      geom_col(position = "dodge") + theme_minimal() +
-      scale_fill_manual(values = c("Ventas" = "#18bc9c", "Punto de Equilibrio" = "#2c3e50")) +
+      geom_col(position = "dodge") +
+      theme_minimal() +
+      scale_fill_manual(
+        values = c("Ventas" = "#18bc9c", "Punto de Equilibrio" = "#2c3e50")
+      ) +
       labs(x = NULL, y = "Monto (miles de $)", fill = NULL) +
       scale_y_continuous(labels = etiqueta_miles)
   })
@@ -975,17 +1210,27 @@ server <- function(input, output, session) {
     if (nrow(ipc_tabla) == 0 || all(is.na(coef_ipc$coef))) {
       div(
         class = "alert alert-warning",
-        "⚠️ Faltan los índices IPC (datos/ipc/ipc_2016-2026.xlsx) de ambos años: sin ellos no se puede calcular el ajuste."
+        paste0(
+          "⚠️ Faltan los índices IPC (datos/ipc/ipc_2016-2026.xlsx) de ambos ",
+          "años: sin ellos no se puede calcular el ajuste."
+        )
       )
     } else if (nrow(comparacion_filtrada()) == 0) {
       div(
         class = "alert alert-warning",
-        paste0("⚠️ No hay meses con datos cargados en ambos años (", anio_base, " y ", anio_actual, ").")
+        paste0(
+          "⚠️ No hay meses con datos cargados en ambos años (",
+          anio_base, " y ", anio_actual, ")."
+        )
       )
     } else if (input$filtro_unidad != "Todas las Unidades") {
       div(
         class = "alert alert-info",
-        "Las compras no se registran por unidad: con una unidad seleccionada se estiman repartiendo las compras de cada mes según la participación de esa unidad en las ventas del mes."
+        paste0(
+          "Las compras no se registran por unidad: con una unidad ",
+          "seleccionada se estiman repartiendo las compras de cada mes según ",
+          "la participación de esa unidad en las ventas del mes."
+        )
       )
     } else {
       NULL
@@ -998,9 +1243,15 @@ server <- function(input, output, session) {
     
     datos_graf <- datos %>%
       select(mes, concepto, monto_base_aj, monto_actual) %>%
-      pivot_longer(c(monto_base_aj, monto_actual), names_to = "serie", values_to = "monto") %>%
+      pivot_longer(
+        c(monto_base_aj, monto_actual),
+        names_to = "serie",
+        values_to = "monto"
+      ) %>%
       mutate(
-        serie = if_else(serie == "monto_base_aj", etiqueta_base, etiqueta_actual),
+        serie = if_else(
+          serie == "monto_base_aj", etiqueta_base, etiqueta_actual
+        ),
         serie = factor(serie, levels = c(etiqueta_base, etiqueta_actual)),
         mes = factor(mes, levels = sprintf("%02d", 1:12), labels = meses_es)
       )
@@ -1019,8 +1270,16 @@ server <- function(input, output, session) {
       geom_col(position = position_dodge(width = 0.8), width = 0.7) +
       capa_etiquetas +
       facet_wrap(~ concepto, nrow = 1, scales = "free_y") +
-      scale_fill_manual(values = setNames(c("#95a5a6", "#18bc9c"), c(etiqueta_base, etiqueta_actual))) +
-      scale_y_continuous(labels = etiqueta_miles, expand = expansion(mult = c(0, 0.15))) +
+      scale_fill_manual(
+        values = setNames(
+          c("#95a5a6", "#18bc9c"),
+          c(etiqueta_base, etiqueta_actual)
+        )
+      ) +
+      scale_y_continuous(
+        labels = etiqueta_miles,
+        expand = expansion(mult = c(0, 0.15))
+      ) +
       theme_minimal(base_size = 13) +
       theme(
         legend.position = "top",
@@ -1039,10 +1298,18 @@ server <- function(input, output, session) {
         "Mes" = meses_es[as.integer(mes)],
         "Concepto" = as.character(concepto),
         !!paste0(anio_base, " histórico") := fmt_pesos(monto_base),
-        "Coef. IPC" = if_else(is.na(coef), "Sin IPC", number(coef, accuracy = 0.0001, decimal.mark = ",")),
+        "Coef. IPC" = if_else(
+          is.na(coef),
+          "Sin IPC",
+          number(coef, accuracy = 0.0001, decimal.mark = ",")
+        ),
         !!paste0(anio_base, " ajustado") := fmt_pesos(monto_base_aj),
         !!paste0(anio_actual, " histórico") := fmt_pesos(monto_actual),
-        "Variación real" = if_else(is.na(var_real), "No calculable", percent(var_real, accuracy = 0.1, decimal.mark = ",", big.mark = "."))
+        "Variación real" = if_else(
+          is.na(var_real),
+          "No calculable",
+          percent(var_real, accuracy = 0.1, decimal.mark = ",", big.mark = ".")
+        )
       )
   })
   
@@ -1050,4 +1317,3 @@ server <- function(input, output, session) {
 
 # 5. LANZAMIENTO DE LA APLICACIÓN ----------------------------------------------
 shinyApp(ui = ui, server = server)
-
