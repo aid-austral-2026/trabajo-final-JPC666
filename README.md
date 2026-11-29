@@ -102,5 +102,5 @@ shiny::runGitHub("trabajo-final-JPC666", "aid-austral-2026")
     Los conceptos que no pertenecen a ningún grupo se muestran con su nombre original.
 - **IVA:** no se considera gasto operativo (ventas y compras se toman netas de IVA) porque es un impuesto trasladado 
     y no un costo del comercio, por lo que se excluye de la planilla de gastos para no restarlo dos veces.
-
+- **CMV:** se aproxima con las compras netas de mercadería del período, sin ajustar por variación de stock.
 

@@ -1,7 +1,7 @@
 # ==============================================================================
 # TRABAJO FINAL: ANÁLISIS INTELIGENTE DE DATOS (2026)
 # PRODUCTO: Aplicación Web Shiny Multi-Período para Rentabilidad Comercial
-# DATASET: IVA Compras, IVA Ventas y Gastos Operativos (.xlsx)
+# DATASET: IVA Compras, IVA Ventas y Gastos Operativos (.xls / .xlsx)
 # AUTOR: CALVIÑO JOAQUIN PABLO
 # ==============================================================================
 
@@ -751,6 +751,13 @@ ui <- page_sidebar(
             "no se registran por unidad. El CMV que se muestra por unidad es ",
             "una estimación, repartida mes a mes según la participación de la ",
             "unidad en las ventas."
+          )),
+          tags$li(paste0(
+            "CMV: el costo de mercadería vendida se aproxima con las ",
+            "compras netas de mercadería del período (rubro Mercaderias), ",
+            "sin ajustar por variación de stock. Si en un mes se compra más ",
+            "de lo que se vende, el margen queda subestimado; si se vende ",
+            "stock de meses anteriores, queda sobrestimado."
           )),
           tags$li(paste0(
             "En las estadísticas descriptivas se excluyen las notas de ",
